@@ -129,7 +129,7 @@ The strong performance of the Online channel indicates that customers prefer dig
 
 ## Dashboard 3 – Branch Distribution & Decomposition Tree Analysis
 
-![Dashboard 3](Screenshot_3.png)
+![Dashboard 3](screenshot_3.png)
 
 ### Key Insights
 
