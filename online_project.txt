@@ -1,0 +1,272 @@
+# ============================================================
+#  ONLINE RETAIL – PHASE 1: DATA CLEANING & SEGMENTATION
+#  Goal : Clean the raw dataset without losing any revenue.
+#         Flag every unusual row instead of dropping it.
+#  Output: clean_retail.csv  (all rows, enriched with flags)
+#          df_known_customers (CustomerID not null)
+#          df_guest_purchases (CustomerID null)
+# ============================================================
+
+import pandas as pd
+import numpy as np
+import os
+
+# ── 0. LOAD ──────────────────────────────────────────────────────────────────
+
+# Update this path to wherever your file lives
+RAW_FILE = "Online Retail.xlsx"          # or "Online Retail.csv"
+
+print("Loading data …")
+if RAW_FILE.endswith(".xlsx"):
+    df = pd.read_excel(RAW_FILE, dtype={"CustomerID": str})
+else:
+    df = pd.read_csv(RAW_FILE, encoding="ISO-8859-1", dtype={"CustomerID": str})
+
+print(f"  Raw shape : {df.shape[0]:,} rows × {df.shape[1]} columns")
+
+
+# ── 1. BASIC SNAPSHOT ────────────────────────────────────────────────────────
+
+print("\n── Null counts (raw) ──")
+print(df.isnull().sum())
+
+print("\n── Dtypes ──")
+print(df.dtypes)
+
+print("\n── Descriptive stats ──")
+print(df[["Quantity", "UnitPrice"]].describe())
+
+
+# ── 2. FIX DATA TYPES ────────────────────────────────────────────────────────
+
+# InvoiceDate → datetime
+df["InvoiceDate"] = pd.to_datetime(df["InvoiceDate"])
+
+# InvoiceNo → string (some are numeric, some start with 'C')
+df["InvoiceNo"] = df["InvoiceNo"].astype(str).str.strip()
+
+# StockCode → string
+df["StockCode"] = df["StockCode"].astype(str).str.strip().str.upper()
+
+# Description → string, strip whitespace
+df["Description"] = df["Description"].astype(str).str.strip()
+
+# CustomerID → string, strip whitespace (already loaded as str)
+df["CustomerID"] = df["CustomerID"].astype(str).str.strip()
+# pd.read_csv reads missing as NaN; after astype(str) they become 'nan'
+df["CustomerID"] = df["CustomerID"].replace("nan", np.nan)
+
+
+# ── 3. REVENUE COLUMN ────────────────────────────────────────────────────────
+# Calculate before any filtering so every row has it.
+# Returns will naturally produce negative revenue – that's correct.
+
+df["Revenue"] = df["Quantity"] * df["UnitPrice"]
+
+
+# ── 4. TRANSACTION TYPE FLAG ─────────────────────────────────────────────────
+#
+#  'sale'    – normal forward sale
+#  'return'  – InvoiceNo starts with 'C' (cancellation) OR Quantity < 0
+#
+# Both are kept; they're excluded from sales KPIs but included in
+# returns analysis and net-revenue calculations.
+
+df["transaction_type"] = "sale"
+df.loc[df["InvoiceNo"].str.startswith("C"), "transaction_type"] = "return"
+df.loc[df["Quantity"] < 0, "transaction_type"] = "return"
+
+print("\n── Transaction type split ──")
+print(df["transaction_type"].value_counts())
+
+
+# ── 5. STOCK TYPE FLAG ───────────────────────────────────────────────────────
+#
+# Several StockCode values are operational/admin entries, not real products.
+# Keeping them, but flagging so they can be excluded from product analysis.
+
+NON_PRODUCT_CODES = {
+    "POST",          # postage
+    "DOT",           # dotcom postage
+    "M",             # manual adjustment
+    "BANK CHARGES",  # bank charges
+    "PADS",          # pads to match
+    "C2",            # carriage
+    "AMAZONFEE",     # Amazon fee
+    "S",             # samples
+    "GIFT_0001_10",  # gift voucher
+    "DCGSSBOY",      # unclear admin
+    "DCGSSGIRL",     # unclear admin
+}
+
+df["stock_type"] = np.where(
+    df["StockCode"].isin(NON_PRODUCT_CODES), "non_product", "product"
+)
+
+print("\n── Stock type split ──")
+print(df["stock_type"].value_counts())
+
+
+# ── 6. PRICE CATEGORY FLAG ───────────────────────────────────────────────────
+#
+#  'normal'           – UnitPrice > 0
+#  'zero_price'       – free samples, internal stock moves
+#  'credit_adjustment'– negative price = manual credit/discount
+#  'high_value'       – UnitPrice > 500, likely wholesale or luxury
+
+def categorise_price(p):
+    if p < 0:
+        return "credit_adjustment"
+    elif p == 0:
+        return "zero_price"
+    elif p > 500:
+        return "high_value"
+    else:
+        return "normal"
+
+df["price_category"] = df["UnitPrice"].apply(categorise_price)
+
+print("\n── Price category split ──")
+print(df["price_category"].value_counts())
+
+
+# ── 7. BULK ORDER FLAG ───────────────────────────────────────────────────────
+#
+# |Quantity| > 5,000 is almost certainly B2B / wholesale, not a typical retail
+# transaction. Flag it; don't cap it.
+
+BULK_THRESHOLD = 5000
+df["is_bulk_order"] = df["Quantity"].abs() > BULK_THRESHOLD
+
+print(f"\n── Bulk orders (|Qty| > {BULK_THRESHOLD}) ──")
+print(df["is_bulk_order"].value_counts())
+
+
+# ── 8. DESCRIPTION BACKFILL ──────────────────────────────────────────────────
+#
+# 1,454 rows have null/empty descriptions.
+# Strategy: for each StockCode, use the most-common non-null description.
+# Any remaining blanks → 'Unknown Item'.
+#
+# This fills the label without touching Revenue or Quantity.
+
+# Mark genuinely missing descriptions (some arrive as empty string or 'nan')
+df["Description"] = df["Description"].replace({"nan": np.nan, "": np.nan})
+
+# Build lookup: StockCode → most frequent description
+desc_lookup = (
+    df[df["Description"].notna()]
+    .groupby("StockCode")["Description"]
+    .agg(lambda x: x.mode().iloc[0] if len(x) > 0 else np.nan)
+)
+
+before_nulls = df["Description"].isna().sum()
+
+df["Description"] = df.apply(
+    lambda row: desc_lookup.get(row["StockCode"], np.nan)
+    if pd.isna(row["Description"])
+    else row["Description"],
+    axis=1,
+)
+
+df["Description"] = df["Description"].fillna("Unknown Item")
+
+after_nulls = df["Description"].isna().sum()
+print(f"\n── Description nulls: {before_nulls} → {after_nulls} ──")
+
+
+# ── 9. DATE/TIME FEATURE ENGINEERING ────────────────────────────────────────
+#
+# Extract time features now – they're used in almost every subsequent phase.
+
+df["Year"]        = df["InvoiceDate"].dt.year
+df["Month"]       = df["InvoiceDate"].dt.month
+df["YearMonth"]   = df["InvoiceDate"].dt.to_period("M")   # e.g. 2011-03
+df["DayOfWeek"]   = df["InvoiceDate"].dt.day_name()       # Monday, Tuesday …
+df["Hour"]        = df["InvoiceDate"].dt.hour
+df["Quarter"]     = df["InvoiceDate"].dt.quarter
+
+
+# ── 10. CUSTOMER ID – SEPARATE INTO TWO DATAFRAMES ──────────────────────────
+#
+# NEVER fill CustomerID with mean/median/mode – it is an identifier, not
+# a measure. Instead, split into two purposeful dataframes:
+#
+#   df_known   → RFM, CLV, cohort analysis (needs an ID)
+#   df_guest   → revenue trends, product analysis (no ID needed)
+
+df_known = df[df["CustomerID"].notna()].copy()
+df_guest = df[df["CustomerID"].isna()].copy()
+
+print(f"\n── Customer ID split ──")
+print(f"  Known customers : {len(df_known):>7,} rows  ({len(df_known)/len(df)*100:.1f}%)")
+print(f"  Guest purchases : {len(df_guest):>7,} rows  ({len(df_guest)/len(df)*100:.1f}%)")
+print(f"  Total           : {len(df):>7,} rows  (no rows lost)")
+
+
+# ── 11. FINAL SHAPE CHECK ────────────────────────────────────────────────────
+
+print("\n── Final column list ──")
+print(df.columns.tolist())
+
+print("\n── Null counts (clean) ──")
+print(df.isnull().sum())
+
+print(f"\n── Final shape : {df.shape[0]:,} rows × {df.shape[1]} columns ──")
+print("  Zero rows were dropped. Every row is preserved and labelled.")
+
+
+# ── 12. SAVE OUTPUTS ─────────────────────────────────────────────────────────
+
+OUTPUT_DIR = "outputs"
+os.makedirs(OUTPUT_DIR, exist_ok=True)
+
+# Full clean dataset
+df.to_csv(os.path.join(OUTPUT_DIR, "clean_retail.csv"), index=False)
+
+# Known customers only (for RFM, cohort)
+df_known.to_csv(os.path.join(OUTPUT_DIR, "df_known_customers.csv"), index=False)
+
+# Guest purchases only (for revenue, product analysis)
+df_guest.to_csv(os.path.join(OUTPUT_DIR, "df_guest_purchases.csv"), index=False)
+
+# Sales only subset (exclude returns) – useful shortcut for later phases
+df_sales = df[df["transaction_type"] == "sale"].copy()
+df_sales.to_csv(os.path.join(OUTPUT_DIR, "df_sales_only.csv"), index=False)
+
+print(f"\n── Files saved to /{OUTPUT_DIR}/ ──")
+print("  clean_retail.csv          ← full dataset, all flags")
+print("  df_known_customers.csv    ← rows with CustomerID (for RFM, cohort)")
+print("  df_guest_purchases.csv    ← rows without CustomerID (for revenue/product)")
+print("  df_sales_only.csv         ← sales only, returns excluded")
+
+
+# ── 13. PHASE 1 SUMMARY REPORT ───────────────────────────────────────────────
+
+total_revenue         = df[df["transaction_type"] == "sale"]["Revenue"].sum()
+total_return_value    = df[df["transaction_type"] == "return"]["Revenue"].sum()
+net_revenue           = total_revenue + total_return_value   # returns are negative
+guest_revenue         = df_guest[df_guest["transaction_type"] == "sale"]["Revenue"].sum()
+known_revenue         = df_known[df_known["transaction_type"] == "sale"]["Revenue"].sum()
+unique_customers      = df_known["CustomerID"].nunique()
+unique_products       = df[df["stock_type"] == "product"]["StockCode"].nunique()
+unique_countries      = df["Country"].nunique()
+date_range_start      = df["InvoiceDate"].min().strftime("%d %b %Y")
+date_range_end        = df["InvoiceDate"].max().strftime("%d %b %Y")
+
+print("\n" + "="*55)
+print("  PHASE 1 SUMMARY")
+print("="*55)
+print(f"  Date range          : {date_range_start} → {date_range_end}")
+print(f"  Total transactions  : {len(df):>10,}")
+print(f"  Unique customers    : {unique_customers:>10,}")
+print(f"  Unique products     : {unique_products:>10,}")
+print(f"  Countries           : {unique_countries:>10,}")
+print(f"  Gross sales revenue : £{total_revenue:>12,.2f}")
+print(f"  Return value        : £{total_return_value:>12,.2f}")
+print(f"  Net revenue         : £{net_revenue:>12,.2f}")
+print(f"  Revenue – known     : £{known_revenue:>12,.2f}")
+print(f"  Revenue – guest     : £{guest_revenue:>12,.2f}")
+print("="*55)
+print("  Phase 1 complete. Move to Phase 2: EDA.")
+print("="*55)
