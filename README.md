@@ -1,10 +1,10 @@
-# 🏦 Loan Analysis Dashboard – Power BI
+# Loan Analysis Dashboard – Power BI
 
 A complete Power BI dashboard project that analyses high-value home loans (greater than ₹10 Lakhs) and tracks the entire loan lifecycle from application to recovery.
 
 ---
 
-# 📌 Project Overview
+# Project Overview
 
 This project was developed to analyse home loan performance and identify the factors influencing high-value loan applications. The dashboard provides insights into:
 
@@ -18,7 +18,7 @@ The dashboard is fully interactive and helps financial institutions make better,
 
 ---
 
-# 🎯 Business Objective
+# Business Objective
 
 The main objective of this project is to:
 
@@ -30,7 +30,7 @@ The main objective of this project is to:
 
 ---
 
-# 🛠️ Tools & Technologies Used
+# Tools & Technologies Used
 
 * Power BI
 * DAX (Data Analysis Expressions)
@@ -40,7 +40,7 @@ The main objective of this project is to:
 
 ---
 
-# 📊 Dashboard KPIs
+# Dashboard KPIs
 
 The dashboard tracks the following important metrics:
 
@@ -54,7 +54,7 @@ The dashboard tracks the following important metrics:
 
 ---
 
-# 🔄 Loan Lifecycle Stages
+# Loan Lifecycle Stages
 
 The project analyses the following stages of the loan process:
 
@@ -65,7 +65,7 @@ The project analyses the following stages of the loan process:
 
 ---
 
-# 📷 Dashboard Screenshots & Insights
+# Dashboard Screenshots & Insights
 
 ## Dashboard 1 – Loan Lifecycle & Time Trend
 
@@ -243,7 +243,7 @@ The bank should focus on Segment 3 because of its large customer base, while Seg
 
 ---
 
-# 📂 Project Files
+# Project Files
 
 This repository contains:
 
@@ -254,7 +254,7 @@ This repository contains:
 
 ---
 
-# 🚀 How to Run the Project
+# How to Run the Project
 
 1. Clone or download this repository.
 2. Open the `.pbix` file using Power BI Desktop.
@@ -263,7 +263,7 @@ This repository contains:
 
 ---
 
-# ✨ Key Highlights of the Project
+# Key Highlights of the Project
 
 * Interactive and visually appealing Power BI dashboard
 * Real-world banking and loan analysis use case
@@ -278,7 +278,7 @@ This repository contains:
 
 ---
 
-# 📌 Conclusion
+# Conclusion
 
 This project demonstrates how Power BI can be used to analyse the complete loan lifecycle and identify the factors affecting high-value loan applications.
 
@@ -296,5 +296,5 @@ These insights can help banks and financial institutions improve decision-making
 # 👤 Author
 
 **Sandeep Kumar**
-Aspiring Data Analyst
-Interested in Power BI, SQL, Python, excel and Data Analytics
+Data Analyst
+
